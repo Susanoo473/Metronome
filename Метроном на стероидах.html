@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Метроном на стероидах</title>
+<meta name="claude:search" content="Метроном с крутилкой, вводом любого BPM и тап-темпо. Тактовые размеры, акценты, дроби, свинг, полиритм, десятки синтезированных звуков, тренер темпа и пресеты. Metronome, tap tempo, drum click.">
+<link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;600&family=Oswald:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* идея: корпус механического метронома — маятник сверху, латунный лимб, панели снизу */
+:root{--bg:#0f2a2e;--panel:#17393e;--line:#2c565c;--ivory:#f1ead8;--mute:#9bb5b4;--brass:#e0ac4a;--hot:#ff6b4a;--d:'Oswald',sans-serif;color-scheme:dark}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--ivory);font:15px/1.4 'Golos Text',system-ui,sans-serif}
+main{max-width:480px;margin:0 auto;padding:12px 16px 110px}
+button,select,input{font:inherit;color:var(--ivory);background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:9px 10px;min-width:0}
+button{cursor:pointer;touch-action:manipulation}
+button.on{background:var(--brass);color:var(--bg);border-color:var(--brass);font-weight:600}
+:focus-visible{outline:2px solid var(--brass);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#flash{position:fixed;inset:0;background:var(--brass);opacity:0;pointer-events:none;z-index:5}
+#pend{display:block;width:100%;height:110px}
+.read{text-align:center}
+#bpm{width:100%;background:none;border:0;border-bottom:2px dashed var(--line);border-radius:0;text-align:center;font:600 76px/1.15 var(--d);font-variant-numeric:tabular-nums;padding:0}
+#tname{color:var(--brass);font-family:var(--d);letter-spacing:.04em}
+#info{color:var(--mute);font-size:13px;min-height:1.4em}
+.dialrow{display:grid;grid-template-columns:56px 1fr 56px;align-items:center;gap:8px;margin:10px 0}
+.dialrow .col{display:grid;gap:8px}
+#dial{width:100%;max-width:220px;justify-self:center;aspect-ratio:1;touch-action:none;cursor:grab}
+#beats{display:grid;grid-template-columns:repeat(auto-fill,minmax(34px,1fr));gap:5px;margin:8px 0}
+.b{height:52px;padding:0;display:flex;flex-direction:column;justify-content:flex-end;overflow:hidden;font-size:12px;position:relative}
+.b i{display:block;width:100%;background:var(--brass);opacity:.75}
+.b span{position:absolute;top:3px;left:0;right:0}
+.b.now{border-color:var(--ivory);box-shadow:0 0 0 2px var(--ivory)}
+.b.now i{background:var(--hot);opacity:1}
+</style>
+<div id="flash"></div>
+<main>
+<svg id="pend" viewBox="0 0 300 110" aria-hidden="true"><path d="M60 24 Q150 -6 240 24" fill="none" stroke="#2c565c" stroke-width="2" stroke-dasharray="2 8"/><g id="arm"><line x1="150" y1="104" x2="150" y2="10" stroke="#f1ead8" stroke-width="3"/><path id="weight" d="M138 34h24l-5 16h-14z" fill="#e0ac4a"/></g><circle cx="150" cy="104" r="6" fill="#e0ac4a"/></svg>
+<div class="read">
+<div id="tname">Andante</div>
+<input id="bpm" inputmode="decimal" aria-label="Темп в BPM, можно вписать любое число" value="100">
+<div id="info"></div>
+</div>
+<div class="dialrow">
+<div class="col"><button data-add="-1">−1</button><button data-add="-5">−5</button><button data-mul="0.5">÷2</button></div>
+<svg id="dial" viewBox="0 0 200 200" role="slider" tabindex="0" aria-label="Крутилка темпа"><circle cx="100" cy="100" r="94" fill="none" stroke="#e0ac4a" stroke-width="8" stroke-dasharray="2 7.84"/><g id="knob"><circle cx="100" cy="100" r="78" fill="#17393e" stroke="#2c565c" stroke-width="3"/><circle cx="100" cy="40" r="10" fill="#e0ac4a"/></g><text x="100" y="107" text-anchor="middle" fill="#9bb5b4" font-size="20">крути</text></svg>
+<div class="col"><button data-add="1">+1</button><button data-add="5">+5</button><button data-mul="2">×2</button></div>
+</div>
+<div id="beats"></div>
+<div id="bar" style="color:var(--mute);font-size:13px;text-align:center">Нажимай на доли: акцент → средний → обычный → тихий → пауза</div>
+
+<style>
+nav{display:flex;gap:6px;overflow-x:auto;margin:16px 0 10px}
+nav button{flex:1 0 auto;padding:9px 6px;font-size:14px}
+section{display:none;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px}
+section.show{display:block}
+section button,section select,section input{background:var(--bg)}
+section button.on{background:var(--brass)}
+h2{font:600 15px var(--d);letter-spacing:.03em;margin:14px 0 6px;color:var(--brass)}
+h2:first-child{margin-top:0}
+.row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+label.f{display:grid;grid-template-columns:118px 1fr;gap:8px;align-items:center;margin:6px 0}
+input[type=range]{padding:0;border:0;accent-color:var(--brass);width:100%}
+input[type=number]{width:84px}
+</style>
+<nav id="tabs"></nav>
+<section id="s0">
+<h2>Тактовый размер</h2>
+<div class="row"><input type="number" id="num" min="1" max="64" aria-label="Долей в такте"> / <select id="den" aria-label="Длительность доли"><option>1</option><option>2</option><option>4</option><option>8</option><option>16</option><option>32</option></select></div>
+<div class="row" id="sigs" style="margin-top:8px"></div>
+<label class="f">BPM считает <select id="unit"><option value="beat">долю размера</option><option value="quarter">четверть</option></select></label>
+<h2>Дробление доли</h2>
+<div class="row" id="subs"></div>
+<label class="f">Свинг <input type="range" id="swing" min="0" max="100"></label>
+<h2>Полиритм</h2>
+<label class="f">Ударов на такт <input type="number" id="poly" min="0" max="64"></label>
+<label class="f">Звук <select id="polys"></select></label>
+</section>
+<section id="s1">
+<h2>Наборы</h2><div class="row" id="kits"></div>
+<h2>Свой звук для каждого уровня</h2><div id="voices"></div>
+<h2>Характер</h2>
+<label class="f">Громкость <input type="range" id="vol" min="0" max="100"></label>
+<label class="f">Высота <input type="range" id="pitch" min="-12" max="12"></label>
+<label class="f">Длина <input type="range" id="decay" min="30" max="300"></label>
+<label class="f">Громкость дробей <input type="range" id="subvol" min="0" max="100"></label>
+</section>
+<section id="s2">
+<h2>Какие доли акцентировать</h2><div class="row" id="accs"></div>
+<h2>Свои группы</h2>
+<div class="row"><input id="group" placeholder="3+2+2" style="flex:1" aria-label="Группы долей"><button id="groupgo">Применить</button></div>
+<h2>Готовые ритмы</h2><div class="row" id="rhy"></div>
+</section>
+<section id="s3">
+<h2>Разгон темпа</h2>
+<div class="row"><button data-t="ramp">Включить</button></div>
+<label class="f">Менять на BPM <input type="number" id="rstep"></label>
+<label class="f">Каждые тактов <input type="number" id="revery" min="1"></label>
+<label class="f">До темпа <input type="number" id="rto" min="1"></label>
+<h2>Тренировка внутреннего пульса</h2>
+<div class="row"><button data-t="gap">Тихие такты</button></div>
+<label class="f">Играть тактов <input type="number" id="gplay" min="1"></label>
+<label class="f">Молчать тактов <input type="number" id="gmute" min="1"></label>
+<label class="f">Пропуски, % <input type="range" id="drop" min="0" max="90"></label>
+<h2>Ещё</h2>
+<div class="row"><button data-t="count">Отсчёт перед стартом</button><button data-t="flashon">Вспышка экрана</button><button data-t="vib">Вибрация</button></div>
+<label class="f">Стоп через, мин <input type="number" id="timer" min="0"></label>
+</section>
+<section id="s4">
+<h2>Пресеты и сет-лист</h2>
+<div class="row"><input id="pname" placeholder="Название песни" style="flex:1"><button id="psave">Сохранить</button></div>
+<div id="plist"></div>
+<p style="color:var(--mute);font-size:13px">Сохраняются в этом браузере. Клавиши: пробел — старт, T — тап, стрелки — темп.</p>
+</section>
+<p style="color:var(--mute);font-size:13px">Нет звука на iPhone? Выключи беззвучный режим и прибавь громкость.</p>
+</main>
+
+<style>
+footer{position:fixed;left:0;right:0;bottom:0;background:var(--bg);border-top:1px solid var(--line);padding:10px 16px;z-index:4}
+footer div{max-width:448px;margin:0 auto;display:grid;grid-template-columns:2fr 1fr;gap:10px}
+footer button{height:60px;font:600 22px var(--d)}
+#play{background:var(--brass);color:var(--bg);border:0}
+#play.on{background:var(--hot)}
+</style>
+<footer><div><button id="play">СТАРТ</button><button id="tap">ТАП</button></div></footer>
+
+<script>
+const $=id=>document.getElementById(id), MAX=4294967295, KEY='metro-steroid-v1';
+const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+let S={bpm:100,num:4,den:4,unit:'beat',sub:1,swing:0,poly:0,polys:'cowbell',acc:[3,1,1,1],
+ voices:['wood','wood','wood','click'],vol:80,pitch:0,decay:100,subvol:50,
+ ramp:false,rstep:5,revery:4,rto:180,gap:false,gplay:2,gmute:2,drop:0,count:false,flashon:false,vib:false,timer:0};
+let presets=[];
+try{const d=JSON.parse(localStorage.getItem(KEY));if(d){Object.assign(S,d.s);presets=d.p||[]}}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify({s:S,p:presets}))}catch(e){}};
+
+/* ---------- звук ---------- */
+let ac,master,bus,noiseBuf;
+function initAudio(){
+ if(ac){ac.resume();return}
+ try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch(e){}
+ ac=new (window.AudioContext||window.webkitAudioContext)();
+ master=ac.createDynamicsCompressor();master.connect(ac.destination);
+ noiseBuf=ac.createBuffer(1,ac.sampleRate*2,ac.sampleRate);
+ const d=noiseBuf.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
+ newBus();ac.resume();
+}
+function newBus(){if(bus)bus.disconnect();bus=ac.createGain();bus.gain.value=S.vol/100;bus.connect(master)}
+function env(t,g,len){const n=ac.createGain();n.gain.setValueAtTime(0,t);n.gain.linearRampToValueAtTime(g,t+.001);n.gain.exponentialRampToValueAtTime(.0001,t+len);n.connect(bus);return n}
+function T(t,g,type,f,len,f2){const o=ac.createOscillator(),p=Math.pow(2,S.pitch/12),L=len*S.decay/100;o.type=type;o.frequency.setValueAtTime(f*p,t);if(f2)o.frequency.exponentialRampToValueAtTime(f2*p,t+L*.7);o.connect(env(t,g,L));o.start(t);o.stop(t+L+.02)}
+function N(t,g,type,f,q,len){const s=ac.createBufferSource(),fl=ac.createBiquadFilter(),L=len*S.decay/100;s.buffer=noiseBuf;fl.type=type;fl.frequency.value=clamp(f*Math.pow(2,S.pitch/12),20,18000);fl.Q.value=q;s.connect(fl);fl.connect(env(t,g,L));s.start(t,Math.random()*.5);s.stop(t+L+.02)}
+const SND={
+ wood:['Деревянный блок',(t,g,k)=>{T(t,g,'sine',900*k,.06);T(t,g*.4,'triangle',2400*k,.02)}],
+ click:['Щелчок',(t,g,k)=>N(t,g*2,'bandpass',3000*k,3,.018)],
+ beep:['Бип',(t,g,k)=>T(t,g*.6,'sine',880*k,.08)],
+ digital:['Цифровой',(t,g,k)=>T(t,g*.35,'square',1500*k,.035)],
+ mech:['Механический тик-так',(t,g,k)=>{N(t,g*2,'bandpass',1900*k,8,.03);T(t,g*.4,'triangle',380*k,.025)}],
+ clave:['Клаве',(t,g,k)=>T(t,g,'sine',2500*k,.07)],
+ cowbell:['Ковбелл',(t,g,k)=>{T(t,g*.35,'square',540*k,.25);T(t,g*.35,'square',800*k,.25)}],
+ rim:['Римшот',(t,g,k)=>{T(t,g*.7,'triangle',1700*k,.025);N(t,g,'highpass',2500*k,1,.035)}],
+ kick:['Бочка',(t,g,k)=>T(t,g*1.3,'sine',170*k,.22,45*k)],
+ snare:['Малый барабан',(t,g,k)=>{T(t,g*.5,'triangle',190*k,.1);N(t,g,'highpass',1400*k,.7,.16)}],
+ hat:['Хай-хэт закрытый',(t,g,k)=>N(t,g,'highpass',7500*k,1,.045)],
+ ohat:['Хай-хэт открытый',(t,g,k)=>N(t,g*.8,'highpass',7000*k,1,.3)],
+ clap:['Хлопок',(t,g,k)=>{for(let i=0;i<3;i++)N(t+i*.012,g,'bandpass',1200*k,1.2,i<2?.012:.15)}],
+ tom:['Том',(t,g,k)=>T(t,g,'sine',220*k,.25,110*k)],
+ conga:['Конга',(t,g,k)=>T(t,g,'sine',380*k,.14,300*k)],
+ bongo:['Бонго',(t,g,k)=>T(t,g,'sine',600*k,.09,500*k)],
+ shaker:['Шейкер',(t,g,k)=>N(t,g,'bandpass',6000*k,2,.09)],
+ tamb:['Тамбурин',(t,g,k)=>{N(t,g,'bandpass',9000*k,5,.12);T(t,g*.15,'square',5300*k,.08)}],
+ tri:['Треугольник',(t,g,k)=>{T(t,g*.4,'sine',4200*k,.5);T(t,g*.2,'sine',6300*k,.35)}],
+ bell:['Колокольчик',(t,g,k)=>{T(t,g*.6,'sine',1046*k,.5);T(t,g*.25,'sine',2890*k,.3)}],
+ marimba:['Маримба',(t,g,k)=>{T(t,g,'sine',523*k,.22);T(t,g*.3,'sine',2093*k,.05)}],
+ drop:['Капля',(t,g,k)=>T(t,g,'sine',400*k,.09,1600*k)],
+ laser:['Лазер',(t,g,k)=>T(t,g*.35,'sawtooth',2200*k,.12,150*k)],
+ chip:['8-бит',(t,g,k)=>{T(t,g*.3,'square',660*k,.03);T(t+.03,g*.3,'square',990*k,.04)}],
+ knock:['Стук в дверь',(t,g,k)=>{T(t,g,'sine',130*k,.07);N(t,g*.8,'lowpass',600*k,1,.04)}],
+ blip:['Пузырь',(t,g,k)=>T(t,g,'sine',300*k,.07,700*k)],
+ anvil:['Наковальня',(t,g,k)=>{[2100,3370,4650].forEach(f=>T(t,g*.2,'square',f*k,.18))}]
+};
+const LEVELS=['Акцент','Средний','Обычный','Дроби'];
+function hit(level,t,soft){ // level 3 акцент, 2 средний, 1 обычный, .5 тихий, 0 дробь
+ const i=level>=3?0:level>=2?1:level>0?2:3;
+ const g=[1,.75,.55,.6*S.subvol/100][i]*(level===.5?.35:1)*(soft||1);
+ if(g>0)SND[S.voices[i]][1](t,g,[1.5,1.22,1,1][i]);
+}
+
+/* ---------- движок ---------- */
+let running=false,next=0,beat=0,sub=0,bar=0,queue=[],osc=null,startAt=0,lastBeat=null;
+const beatDur=()=>60/S.bpm*(S.unit==='quarter'?4/S.den:1);
+const tickRate=()=>S.sub/beatDur();
+function toneMode(){ // слишком часто для отдельных ударов: играем ровный тон той же частоты
+ const f=tickRate(), ok=f<=Math.min(20000,ac.sampleRate/2);
+ if(!osc){osc=ac.createOscillator();osc.type='square';const g=ac.createGain();g.gain.value=.12;osc.connect(g);g.connect(bus);osc.start()}
+ osc.frequency.setValueAtTime(ok?f:0,ac.currentTime);
+ next=ac.currentTime+.05;
+}
+function stopTone(){if(osc){osc.stop();osc.disconnect();osc=null}}
+function schedule(){
+ if(!running)return;
+ if(S.timer>0&&ac.currentTime-startAt>=S.timer*60){toggle();return}
+ if(tickRate()>40){toneMode();return}
+ stopTone();
+ if(next<ac.currentTime-.3)next=ac.currentTime+.05;
+ const ahead=document.hidden?1.5:.12;
+ while(next<ac.currentTime+ahead){
+  if(beat===0&&sub===0&&S.ramp&&bar>0&&bar%Math.max(1,S.revery)===0){
+   const st=Math.abs(S.rstep), v=S.bpm<S.rto?Math.min(S.rto,S.bpm+st):Math.max(S.rto,S.bpm-st);
+   if(v!==S.bpm)setBpm(v,true);
+  }
+  const d=beatDur()/S.sub, counting=bar<0;
+  const muted=!counting&&S.gap&&bar%(S.gplay+S.gmute)>=S.gplay;
+  let t=next;
+  if(sub%2===1&&S.sub%2===0)t+=d*S.swing/100*.5;
+  const lv=counting?(beat===0?3:1):S.acc[beat];
+  if(!muted&&!(S.drop&&!counting&&Math.random()*100<S.drop)){
+   if(sub===0){if(lv>0)hit(lv,t)}else if(!counting&&S.acc[beat]>0)hit(0,t);
+  }
+  if(S.poly>0&&!counting&&!muted){
+   const n=S.num*S.sub,a=(beat*S.sub+sub)/n,b=a+1/n;
+   for(let k=Math.ceil(a*S.poly-1e-9);k<b*S.poly-1e-9;k++)SND[S.polys][1](next+(k/S.poly-a)*d*n,.6,.8);
+  }
+  if(sub===0)queue.push({t,beat,bar,muted,lv,d:beatDur()});
+  next+=d;
+  if(++sub>=S.sub){sub=0;if(++beat>=S.num){beat=0;bar++}}
+ }
+}
+let worker=null;
+try{worker=new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),25)'])));worker.onmessage=schedule}catch(e){}
+if(!worker)setInterval(schedule,25);
+function restart(){beat=sub=bar=0;queue=[];if(ac){stopTone();newBus();next=ac.currentTime+.06}}
+function toggle(){
+ running=!running;
+ $('play').textContent=running?'СТОП':'СТАРТ';$('play').classList.toggle('on',running);
+ if(running){initAudio();restart();if(S.count)bar=-1;startAt=ac.currentTime}
+ else{stopTone();newBus();queue=[];lastBeat=null;document.querySelectorAll('.b.now').forEach(e=>e.classList.remove('now'));$('bar').textContent='Нажимай на доли, чтобы менять акценты'}
+}
+
+/* ---------- анимация ---------- */
+function frame(){
+ if(running&&ac){
+  const now=ac.currentTime-(ac.outputLatency||0);
+  while(queue.length&&queue[0].t<=now){
+   const e=lastBeat=queue.shift();e.n=(lastBeat.bar*S.num+e.beat);
+   document.querySelectorAll('.b').forEach((c,i)=>c.classList.toggle('now',i===e.beat));
+   $('bar').textContent=e.bar<0?'Отсчёт… '+(e.beat+1):'Такт '+(e.bar+1)+(e.muted?' · тишина, держи пульс':'');
+   if(S.flashon&&e.d>=.34&&!e.muted){const f=$('flash');f.style.transition='none';f.style.opacity=e.lv>=3?.4:.15;requestAnimationFrame(()=>requestAnimationFrame(()=>{f.style.transition='opacity .2s';f.style.opacity=0}))}
+   if(S.vib&&navigator.vibrate&&e.d>=.2&&e.lv>0)navigator.vibrate(e.lv>=3?45:18);
+  }
+  if(lastBeat&&!matchMedia('(prefers-reduced-motion:reduce)').matches){
+   const p=clamp((now-lastBeat.t)/lastBeat.d,0,1),dir=Math.abs(lastBeat.n)%2?-1:1;
+   $('arm').setAttribute('transform',`rotate(${dir*34*Math.cos(Math.PI*p)} 150 104)`);
+  }
+ }else $('arm').removeAttribute('transform');
+ requestAnimationFrame(frame);
+}
+
+/* ---------- интерфейс ---------- */
+const NAMES=[[40,'Grave'],[60,'Largo'],[66,'Larghetto'],[76,'Adagio'],[108,'Andante'],[120,'Moderato'],[156,'Allegro'],[176,'Vivace'],[200,'Presto'],[300,'Prestissimo'],[1000,'Бласт-бит'],[20000,'Уже не ритм, а нота'],[1e6,'Почти ультразвук'],[Infinity,'Космос']];
+const num=v=>v.toLocaleString('ru-RU',{maximumFractionDigits:2});
+function showBpm(){
+ const el=$('bpm');el.value=String(S.bpm);
+ el.style.fontSize=el.value.length>7?'48px':el.value.length>4?'62px':'76px';
+ $('tname').textContent=NAMES.find(n=>S.bpm<n[0])[1];
+ const d=beatDur(),f=tickRate();
+ $('info').textContent=f>20000?'Выше порога слуха: тишина, это физика':f>40?'Удары слились в тон '+num(f)+' Гц':'Доля: '+num(d*1000)+' мс · такт: '+num(d*S.num)+' с';
+ $('weight').setAttribute('transform',`translate(0 ${clamp((S.bpm-40)/220,0,1)*44})`);
+}
+function setBpm(v,fromRamp){
+ if(!isFinite(v)){showBpm();return}
+ S.bpm=Math.round(clamp(v,.01,MAX)*100)/100;showBpm();save();
+}
+$('bpm').onchange=e=>{const v=parseFloat(e.target.value.replace(/\s/g,'').replace(',','.'));setBpm(v);if(v>MAX)$('info').textContent='Максимум 32 бита: '+num(MAX)};
+$('bpm').onfocus=e=>e.target.select();
+$('bpm').onkeydown=e=>{if(e.key==='Enter')e.target.blur()};
+document.querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>setBpm(S.bpm+ +b.dataset.add));
+document.querySelectorAll('[data-mul]').forEach(b=>b.onclick=()=>setBpm(S.bpm*b.dataset.mul));
+let ang=null,acc=0,rot=0;
+const dial=$('dial'),angle=e=>{const r=dial.getBoundingClientRect();return Math.atan2(e.clientY-r.top-r.height/2,e.clientX-r.left-r.width/2)*180/Math.PI};
+function turn(steps){const k=Math.max(1,Math.round(S.bpm/200));setBpm(Math.round(S.bpm)+steps*k);rot+=steps*5;$('knob').setAttribute('transform',`rotate(${rot} 100 100)`)}
+dial.onpointerdown=e=>{ang=angle(e);dial.setPointerCapture(e.pointerId)};
+dial.onpointermove=e=>{if(ang===null)return;const a=angle(e);let d=a-ang;if(d>180)d-=360;if(d<-180)d+=360;ang=a;acc+=d;const s=Math.trunc(acc/5);if(s){acc-=s*5;turn(s)}};
+dial.onpointerup=dial.onpointercancel=()=>ang=null;
+dial.onwheel=e=>{e.preventDefault();turn(e.deltaY<0?1:-1)};
+
+let taps=[];
+function tap(){
+ const t=performance.now();
+ if(taps.length&&t-taps[taps.length-1]>3000)taps=[];
+ taps.push(t);if(taps.length>6)taps.shift();
+ initAudio();if(!running)hit(1,ac.currentTime);
+ if(taps.length>1){const q=(t-taps[0])/(taps.length-1);setBpm(Math.round(60000/q*(S.unit==='quarter'?4/S.den:1)))}
+ else $('info').textContent='Тапни ещё раз…';
+}
+$('tap').onpointerdown=tap;
+$('tap').onclick=e=>{if(e.detail===0)tap()};
+$('play').onclick=toggle;
+
+function drawBeats(){
+ const box=$('beats');box.innerHTML='';
+ S.acc.forEach((v,i)=>{const b=document.createElement('button');b.className='b';
+  b.innerHTML=`<span>${v?i+1:'–'}</span><i style="height:${{0:0,.5:6,1:14,2:24,3:34}[v]}px"></i>`;
+  b.setAttribute('aria-label','Доля '+(i+1)+', уровень '+v);
+  b.onclick=()=>{S.acc[i]={3:2,2:1,1:.5,.5:0,0:3}[S.acc[i]];drawBeats();save()};box.appendChild(b)});
+}
+function setSig(n,d,acc){
+ S.num=clamp(Math.round(n)||4,1,64);S.den=d;
+ S.acc=acc||Array.from({length:S.num},(_,i)=>i?(S.den>=8&&S.num%3===0&&i%3===0?2:1):3);
+ restart();sync();
+}
+function buttons(id,list,fn){const box=$(id);list.forEach(([label,val])=>{const b=document.createElement('button');b.textContent=label;b.dataset.v=label;b.onclick=()=>fn(val);box.appendChild(b)})}
+buttons('sigs',['2/4','3/4','4/4','5/4','7/4','2/2','3/8','5/8','6/8','7/8','9/8','11/8','12/8','13/8','15/16'].map(s=>[s,s]),s=>{const [n,d]=s.split('/').map(Number);setSig(n,d)});
+buttons('subs',[['нет',1],['восьмые ×2',2],['триоли ×3',3],['×4',4],['квинтоли ×5',5],['секстоли ×6',6],['септоли ×7',7],['×8',8]],v=>{S.sub=v;restart();sync()});
+const each=f=>{S.acc=S.acc.map((_,i)=>f(i,S.acc.length));drawBeats();save()};
+buttons('accs',[
+ ['Первая доля',i=>i?1:3],['Все ровно',()=>1],['Все громко',()=>3],['Бэкбит 2 и 4',i=>i%2?3:1],['Каждая 2-я',i=>i%2?1:3],['Каждая 3-я',i=>i%3?1:3],['Каждая 4-я',i=>i%4?1:3],
+ ['Последняя',(i,n)=>i===n-1?3:1],['Первая и середина',(i,n)=>i===0?3:i===Math.floor(n/2)?2:1],['Только первая',i=>i?0:3],['Только чётные',i=>i%2?3:0],['Через одну пауза',i=>i%2?0:i?1:3],
+ ['Нарастание',(i,n)=>[.5,1,2,3][Math.floor(i*4/n)]],['Затухание',(i,n)=>[3,2,1,.5][Math.floor(i*4/n)]],['Простые числа',i=>[2,3,5,7,11,13,17,19,23,29,31,37,41,43,47,53,59,61].includes(i+1)?3:1],['Случайно',()=>[0,.5,1,1,2,3][Math.random()*6|0]]
+],each);
+$('groupgo').onclick=()=>{
+ const g=$('group').value.split(/[^0-9]+/).map(Number).filter(x=>x>0),n=g.reduce((a,b)=>a+b,0);
+ if(!n||n>64){$('group').value='';$('group').placeholder='Сумма от 1 до 64, напр. 3+3+2';return}
+ const a=[];g.forEach((len,j)=>{for(let i=0;i<len;i++)a.push(i?1:j?2:3)});setSig(n,S.den,a);
+};
+buttons('rhy',[['Сон клаве 3-2','x..x..x...x.x...'],['Сон клаве 2-3','..x.x...x..x..x.'],['Румба клаве','x..x...x..x.x...'],['Босса-нова','x..x..x...x..x..'],['Тресильо','x..x..x.'],['Чинквильо','x.xx.xx.'],['Самба','x..xx..xx..xx..x'],['Шаффл 12/8','X.xx.xX.xx.x'],['Галоп','X.xxX.xxX.xxX.xx'],['Африканский колокол','x.x.xx.x.x.x']],p=>{
+ const n=p.length;S.unit='quarter';S.sub=1;
+ setSig(n,n===12?8:16,[...p].map((c,i)=>c==='.'?0:i===0||c==='X'?3:2));
+});
+const KITS=[['Классика',['wood','wood','wood','click']],['Ударная установка',['kick','snare','hat','hat']],['Студия',['beep','beep','beep','click']],['Механика',['bell','mech','mech','mech']],['Латина',['cowbell','conga','clave','shaker']],['Ретро 8-бит',['chip','chip','digital','digital']],['Перкуссия',['tom','bongo','rim','tamb']],['Дзен',['tri','marimba','drop','blip']],['Хаос',['anvil','laser','knock','clap']]];
+buttons('kits',KITS,v=>{S.voices=[...v];sync();preview()});
+function preview(){initAudio();if(!running)[3,2,1,0].forEach((l,i)=>hit(l,ac.currentTime+.05+i*.22))}
+const opts=Object.entries(SND).map(([k,v])=>`<option value="${k}">${v[0]}</option>`).join('');
+LEVELS.forEach((name,i)=>{const l=document.createElement('label');l.className='f';l.innerHTML=`${name}<select id="v${i}">${opts}</select>`;$('voices').appendChild(l);
+ $('v'+i).onchange=e=>{S.voices[i]=e.target.value;save();initAudio();if(!running)hit([3,2,1,0][i],ac.currentTime)}});
+$('polys').innerHTML=opts;
+['num','den','unit','swing','poly','polys','vol','pitch','decay','subvol','rstep','revery','rto','gplay','gmute','drop','timer'].forEach(k=>{
+ $(k).addEventListener(['swing','vol','pitch','decay','subvol','drop'].includes(k)?'input':'change',e=>{
+  let v=e.target.value;
+  if(k==='num')return setSig(+v,S.den);
+  if(k==='den')return setSig(S.num,+v);
+  if(k!=='unit'&&k!=='polys'){v=+v||0;
+   if(k==='poly')v=clamp(Math.round(v),0,64);
+   if(['revery','gplay','gmute'].includes(k))v=Math.max(1,Math.round(v));
+   if(k==='rto')v=clamp(v,1,MAX);}
+  S[k]=v;if(k==='vol'&&bus)bus.gain.value=v/100;
+  showBpm();save();
+ });
+});
+document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{const k=b.dataset.t;S[k]=!S[k];if(k==='vib'&&!navigator.vibrate){S.vib=false;b.textContent='Вибрация тут недоступна'}sync()});
+function drawPresets(){
+ const box=$('plist');box.innerHTML='';
+ presets.forEach((p,i)=>{const r=document.createElement('div');r.className='row';r.style.marginTop='6px';
+  const a=document.createElement('button');a.style.flex='1';a.textContent=`${p.name} · ${p.s.bpm} BPM · ${p.s.num}/${p.s.den}`;
+  a.onclick=()=>{S=JSON.parse(JSON.stringify(p.s));restart();sync()};
+  const x=document.createElement('button');x.textContent='Удалить';x.onclick=()=>{presets.splice(i,1);drawPresets();save()};
+  r.append(a,x);box.appendChild(r)});
+}
+$('psave').onclick=()=>{presets.push({name:$('pname').value.trim()||'Пресет '+(presets.length+1),s:JSON.parse(JSON.stringify(S))});$('pname').value='';drawPresets();save()};
+['Размер','Звуки','Акценты','Тренер','Пресеты'].forEach((n,i)=>{const b=document.createElement('button');b.textContent=n;b.onclick=()=>{[...$('tabs').children].forEach((c,j)=>{c.classList.toggle('on',i===j);$('s'+j).classList.toggle('show',i===j)})};$('tabs').appendChild(b)});
+$('tabs').firstChild.click();
+function sync(){
+ ['num','den','unit','swing','poly','polys','vol','pitch','decay','subvol','rstep','revery','rto','gplay','gmute','drop','timer'].forEach(k=>$(k).value=S[k]);
+ S.voices.forEach((v,i)=>$('v'+i).value=v);
+ document.querySelectorAll('[data-t]').forEach(b=>b.classList.toggle('on',!!S[b.dataset.t]));
+ [...$('subs').children].forEach((b,i)=>b.classList.toggle('on',S.sub===i+1));
+ [...$('sigs').children].forEach(b=>b.classList.toggle('on',b.dataset.v===S.num+'/'+S.den));
+ if(bus)bus.gain.value=S.vol/100;
+ drawBeats();showBpm();save();
+}
+addEventListener('keydown',e=>{
+ if(/INPUT|SELECT/.test(e.target.tagName))return;
+ if(e.code==='Space'){e.preventDefault();if(!e.repeat)toggle()}
+ else if(e.code==='KeyT'&&!e.repeat)tap();
+ else if(e.key==='ArrowUp'||e.key==='ArrowRight'){e.preventDefault();turn(1)}
+ else if(e.key==='ArrowDown'||e.key==='ArrowLeft'){e.preventDefault();turn(-1)}
+});
+addEventListener('keyup',e=>{if(e.code==='Space'&&e.target.tagName==='BUTTON')e.preventDefault()});
+sync();drawPresets();frame();
+</script>
+</body>
+</html>
